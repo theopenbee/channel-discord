@@ -9,8 +9,10 @@ import {
   decodeRaw,
   downloadFile,
   encodeRaw,
+  observedMessage,
   planAttachments,
   replyTarget,
+  routeMessage,
   stripMention,
 } from "../dist/helpers.js";
 
@@ -134,4 +136,73 @@ test("replyTarget picks the first Discord message id", () => {
   assert.equal(replyTarget("button:123", "456"), "456");
   assert.equal(replyTarget(undefined, undefined), undefined);
   assert.equal(replyTarget("abc"), undefined);
+});
+
+const route = (over) =>
+  routeMessage({ fromBot: false, system: false, guildId: "g1", mentionsBot: false, allowedGuilds: [], observeGroups: false, ...over });
+
+test("routeMessage with observe off keeps today's routing", () => {
+  assert.equal(route({ guildId: null }), "dispatch");
+  assert.equal(route({ mentionsBot: true }), "dispatch");
+  assert.equal(route({}), "drop");
+  assert.equal(route({ fromBot: true, mentionsBot: true }), "drop");
+  assert.equal(route({ fromBot: true, guildId: null }), "drop");
+  assert.equal(route({ mentionsBot: true, allowedGuilds: ["g2"] }), "drop");
+  assert.equal(route({ mentionsBot: true, allowedGuilds: ["g1"] }), "dispatch");
+});
+
+test("routeMessage with observe on observes guild messages that do not mention the bot", () => {
+  const on = (over) => route({ observeGroups: true, ...over });
+  assert.equal(on({}), "observe");
+  assert.equal(on({ allowedGuilds: ["g1"] }), "observe");
+  assert.equal(on({ mentionsBot: true }), "dispatch");
+  assert.equal(on({ guildId: null }), "dispatch");
+  assert.equal(on({ fromBot: true }), "drop");
+  assert.equal(on({ system: true }), "drop");
+  assert.equal(on({ allowedGuilds: ["g2"] }), "drop");
+});
+
+const source = {
+  id: "m1",
+  channelId: "c1",
+  channelName: "general",
+  guildId: "g1",
+  guildName: "Product team",
+  authorId: "456",
+  authorUsername: "alice",
+  memberName: "Alice",
+  content: "we should ship on friday",
+  attachments: [],
+  createdTimestamp: 1761300000000,
+};
+
+test("observedMessage builds the observe payload without downloading", () => {
+  assert.deepEqual(
+    observedMessage({ ...source, attachments: [{ name: "photo.jpg", contentType: "image/jpeg" }, { name: "notes.txt", contentType: null }] }),
+    {
+      chat_id: "c1",
+      chat_name: "Product team / #general",
+      sender_id: "456",
+      sender_name: "Alice",
+      message_id: "m1",
+      text: "we should ship on friday",
+      attachments: [
+        { type: "image", path: "", name: "photo.jpg" },
+        { type: "document", path: "", name: "notes.txt" },
+      ],
+      context: { guild_id: "g1", channel_id: "c1", author_name: "alice" },
+      time: 1761300000000,
+    },
+  );
+});
+
+test("observedMessage falls back to the username and skips empty messages", () => {
+  const msg = observedMessage({ ...source, memberName: undefined, guildName: undefined });
+  assert.equal(msg.sender_name, "alice");
+  assert.equal(msg.chat_name, "#general");
+  assert.equal(observedMessage({ ...source, guildName: undefined, channelName: undefined }).chat_name, undefined);
+  assert.equal(observedMessage({ ...source, content: "" }), undefined);
+  assert.deepEqual(observedMessage({ ...source, content: "", attachments: [{ name: "a.mp4", contentType: "video/mp4" }] }).attachments, [
+    { type: "video", path: "", name: "a.mp4" },
+  ]);
 });

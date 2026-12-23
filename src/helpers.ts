@@ -1,3 +1,5 @@
+import type { ObservedMessage } from "@theopenbee/channel-sdk";
+
 export const DISCORD_MESSAGE_LIMIT = 2000;
 
 const DOWNLOAD_ATTEMPTS = 3;
@@ -104,4 +106,54 @@ export function classifyLoginError(err: unknown): LoginProblem | undefined {
   if (code === "TokenInvalid" || /invalid token|authentication failed/i.test(err.message)) return "token";
   if (code === "DisallowedIntents" || /disallowed intents/i.test(err.message)) return "intents";
   return undefined;
+}
+
+export type MessageRoute = "dispatch" | "observe" | "drop";
+
+export interface RouteInput {
+  fromBot: boolean;
+  system: boolean;
+  guildId: string | null;
+  mentionsBot: boolean;
+  allowedGuilds: string[];
+  observeGroups: boolean;
+}
+
+export function routeMessage(m: RouteInput): MessageRoute {
+  if (m.fromBot) return "drop";
+  if (!m.guildId) return "dispatch";
+  if (m.allowedGuilds.length > 0 && !m.allowedGuilds.includes(m.guildId)) return "drop";
+  if (m.mentionsBot) return "dispatch";
+  return m.observeGroups && !m.system ? "observe" : "drop";
+}
+
+export interface ObservedSource {
+  id: string;
+  channelId: string;
+  channelName?: string;
+  guildId: string;
+  guildName?: string;
+  authorId: string;
+  authorUsername: string;
+  memberName?: string;
+  content: string;
+  attachments: { name: string; contentType?: string | null }[];
+  createdTimestamp: number;
+}
+
+export function observedMessage(m: ObservedSource): ObservedMessage | undefined {
+  const attachments = m.attachments.map((a) => ({ type: attachmentType(a.contentType), path: "", name: a.name }));
+  if (!m.content && attachments.length === 0) return undefined;
+  const chatName = [m.guildName, m.channelName ? "#" + m.channelName : ""].filter(Boolean).join(" / ");
+  return {
+    chat_id: m.channelId,
+    chat_name: chatName || undefined,
+    sender_id: m.authorId,
+    sender_name: m.memberName || m.authorUsername,
+    message_id: m.id,
+    text: m.content,
+    attachments,
+    context: { guild_id: m.guildId, channel_id: m.channelId, author_name: m.authorUsername },
+    time: m.createdTimestamp,
+  };
 }

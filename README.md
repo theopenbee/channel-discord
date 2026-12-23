@@ -5,6 +5,7 @@ A minimal Discord channel for openbee, built on [`@theopenbee/channel-sdk`](http
 ## Behaviour
 
 - Direct messages are always handled. In servers the bot only answers when it is @mentioned (replying to the bot counts as a mention).
+- `observe_groups` on: server messages that don't @mention the bot are recorded for a watcher worker instead of dropped. The bot stays silent: no reply or typing, and attachments are listed by name only, not downloaded. Messages from bots and `allowed_guilds` still apply.
 - `allowed_guilds` limits which servers the bot listens to; leave it empty to allow all.
 - One openbee session per channel and user (`discord:<channel_id>:<user_id>`). Threads are channels in Discord, so each thread gets its own session.
 - Inbound attachments up to `max_media_size` bytes are downloaded into openbee's media directory; larger ones are replaced by a `[attachment too large: <name>]` note.
@@ -14,7 +15,7 @@ A minimal Discord channel for openbee, built on [`@theopenbee/channel-sdk`](http
 ## Create the bot
 
 1. Open <https://discord.com/developers/applications> and create a **New Application**.
-2. **Bot** → **Reset Token** and copy the token. On the same page enable **MESSAGE CONTENT INTENT**.
+2. **Bot** → **Reset Token** and copy the token. On the same page enable **MESSAGE CONTENT INTENT**; the bot does not start without it.
 3. **OAuth2** → **URL Generator**: scope `bot`; permissions **View Channels**, **Send Messages**, **Read Message History**, **Attach Files**. Open the generated URL and add the bot to your server.
 
 ## Install
@@ -42,6 +43,7 @@ Settings, also accepted as `openbee plugin configure discord --set key=value`:
 |---|---|---|
 | `token` | | Bot token. Required. |
 | `allowed_guilds` | empty | Server IDs to answer in; empty allows all. DMs are always handled. |
+| `observe_groups` | `false` | Record server messages not addressed to the bot for a watcher worker, in channels the bot can view. Tell the server first. |
 | `max_media_size` | `10485760` | Largest incoming attachment, in bytes. |
 
 ## Development

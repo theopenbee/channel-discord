@@ -2,7 +2,19 @@ import { Client, Events, GatewayIntentBits, MessageFlags, Partials, type ButtonI
 import { ConfigError, type Attachment, type ChannelContext, type ChannelDefinition, type SendRequest } from "@theopenbee/channel-sdk";
 
 import { ButtonStore, buttonRows, handleButtonClick, type ButtonClick } from "./buttons.js";
-import { attachmentType, chunkText, classifyLoginError, decodeRaw, downloadFile, encodeRaw, planAttachments, replyTarget, stripMention } from "./helpers.js";
+import {
+  attachmentType,
+  chunkText,
+  classifyLoginError,
+  decodeRaw,
+  downloadFile,
+  encodeRaw,
+  observedMessage,
+  planAttachments,
+  replyTarget,
+  routeMessage,
+  stripMention,
+} from "./helpers.js";
 
 const DEFAULT_MAX_MEDIA_SIZE = 10 * 1024 * 1024;
 
@@ -10,6 +22,7 @@ interface DiscordConfig {
   token: string;
   allowedGuilds: string[];
   maxMediaSize: number;
+  observeGroups: boolean;
 }
 
 function readConfig(raw: Record<string, unknown>): DiscordConfig {
@@ -17,7 +30,8 @@ function readConfig(raw: Record<string, unknown>): DiscordConfig {
   if (!token) throw new ConfigError("token is required");
   const allowedGuilds = Array.isArray(raw.allowed_guilds) ? raw.allowed_guilds.filter((g): g is string => typeof g === "string") : [];
   const maxMediaSize = typeof raw.max_media_size === "number" && raw.max_media_size > 0 ? raw.max_media_size : DEFAULT_MAX_MEDIA_SIZE;
-  return { token, allowedGuilds, maxMediaSize };
+  const observeGroups = raw.observe_groups === true;
+  return { token, allowedGuilds, maxMediaSize, observeGroups };
 }
 
 function extension(name: string): string {
@@ -62,12 +76,38 @@ export function createDiscordChannel(): ChannelDefinition {
     return { attachments, notes: plan.notes };
   };
 
+  const observe = (ctx: ChannelContext, message: Message<true>) => {
+    const observed = observedMessage({
+      id: message.id,
+      channelId: message.channelId,
+      channelName: message.channel.name,
+      guildId: message.guildId,
+      guildName: message.guild?.name,
+      authorId: message.author.id,
+      authorUsername: message.author.username,
+      memberName: message.member?.displayName,
+      content: message.cleanContent,
+      attachments: [...message.attachments.values()].map((a) => ({ name: a.name, contentType: a.contentType })),
+      createdTimestamp: message.createdTimestamp,
+    });
+    if (observed) ctx.observe(observed);
+  };
+
   const onMessage = async (ctx: ChannelContext, message: Message) => {
-    if (message.author.bot || !client?.user) return;
+    if (!client?.user) return;
     const botId = client.user.id;
-    if (message.inGuild()) {
-      if (!message.mentions.users.has(botId)) return;
-      if (cfg.allowedGuilds.length > 0 && !cfg.allowedGuilds.includes(message.guildId)) return;
+    const route = routeMessage({
+      fromBot: message.author.bot,
+      system: message.system,
+      guildId: message.inGuild() ? message.guildId : null,
+      mentionsBot: message.mentions.users.has(botId),
+      allowedGuilds: cfg.allowedGuilds,
+      observeGroups: cfg.observeGroups,
+    });
+    if (route === "drop") return;
+    if (route === "observe") {
+      if (message.inGuild()) observe(ctx, message);
+      return;
     }
     const { attachments, notes } = await downloadAttachments(ctx, message);
     const text = [stripMention(message.content, botId), ...notes].filter(Boolean).join("\n");
